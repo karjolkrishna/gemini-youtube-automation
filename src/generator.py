@@ -159,6 +159,16 @@ Return ONLY valid JSON:
 def generate_thumbnail_prompt(lesson_title: str) -> str:
     return (
         f"YouTube chess puzzle thumbnail for '{lesson_title}': realistic chessboard, "
+
+        def generate_curriculum(course_title="ChessLens Daily Puzzles"):
+    return generate_course_plan(course_title)
+
+def generate_lesson_metadata(lesson_title):
+    return generate_lesson_content(lesson_title)
+
+def generate_description(lesson_title):
+    content = generate_lesson_content(lesson_title)
+    return content.get("description", "")
         f"highlighted pieces, bold arrow showing winning move, dramatic lighting, 16:9, text 'ChessLens.in'"
     )
 # Alias for main.py compatibility
