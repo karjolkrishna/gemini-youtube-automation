@@ -161,3 +161,6 @@ def generate_thumbnail_prompt(lesson_title: str) -> str:
         f"YouTube chess puzzle thumbnail for '{lesson_title}': realistic chessboard, "
         f"highlighted pieces, bold arrow showing winning move, dramatic lighting, 16:9, text 'ChessLens.in'"
     )
+# Alias for main.py compatibility
+def generate_curriculum(course_title="ChessLens Daily Puzzles"):
+    return generate_course_plan(course_title)
