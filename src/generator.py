@@ -13,7 +13,7 @@ from google import genai
 from google.genai import types
 import gtts
 from PIL import Image, ImageDraw, ImageFont
-from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
+from moviepy.editor import ImageClip, ImageSequenceClip, AudioFileClip, concatenate_videoclips
 
 YOUR_NAME = "ChessLens"
 
@@ -180,13 +180,13 @@ def _wrap_text(draw, text, font, max_width):
 
 
 def _render_board_svg_png(fen: str, size: int, last_move_uci: str = None) -> Image.Image:
-    """Render crisp 8x8 chessboard with high-quality vector SVG pieces and arrow."""
+    """Render crisp 8x8 chessboard with high-quality SVG pieces and golden arrow."""
     board = chess.Board(fen)
-    arrow = None
+    arrows = []
     if last_move_uci:
         try:
             mv = chess.Move.from_uci(last_move_uci)
-            arrow = chess.svg.Arrow(mv.from_square, mv.to_square, color="#FFD700")
+            arrows.append(chess.svg.Arrow(mv.from_square, mv.to_square, color="#FFD700"))
         except Exception:
             pass
 
@@ -194,35 +194,39 @@ def _render_board_svg_png(fen: str, size: int, last_move_uci: str = None) -> Ima
         board=board,
         size=size,
         coordinates=True,
+        arrows=arrows,
         colors={
             "square light": "#F0D9B5",
             "square dark": "#B58863",
             "margin": "#141923",
             "coord": "#E0E0E0",
         },
-        arrow=arrow,
     )
     png_bytes = cairosvg.svg2png(bytestring=svg.encode("utf-8"), output_width=size, output_height=size)
     return Image.open(io.BytesIO(png_bytes)).convert("RGBA")
 
 
-def _render_board_with_animation_frames(fen: str, size: int, last_move_uci: str = None, steps: int = 6) -> List[Image.Image]:
-    """Return a short list of frames sliding a piece from source to target square, then final board."""
+def _render_board_with_animation_frames(fen: str, size: int, last_move_uci: str = None, steps: int = 8) -> List[Image.Image]:
+    """Return frames that slide the piece from source to target square."""
     if not last_move_uci:
         return [_render_board_svg_png(fen, size)]
 
     try:
         mv = chess.Move.from_uci(last_move_uci)
         board_before = chess.Board(fen)
-        # If move already played in fen, undo conceptually by drawing before/after
         piece = board_before.piece_at(mv.from_square)
-        board_after = board_before.copy()
-        board_after.push(mv)
 
         if not piece:
             return [_render_board_svg_png(fen, size, last_move_uci)]
 
-        base_before = _render_board_svg_png(board_before.fen(), size)
+        # Render board before move without the moving piece
+        board_no_piece = board_before.copy()
+        board_no_piece.remove_piece_at(mv.from_square)
+        base_before = _render_board_svg_png(board_no_piece.fen(), size, None)
+
+        # Render final board after move with golden arrow
+        board_after = board_before.copy()
+        board_after.push(mv)
         base_after = _render_board_svg_png(board_after.fen(), size, last_move_uci)
 
         def center(sq_idx):
@@ -233,21 +237,31 @@ def _render_board_with_animation_frames(fen: str, size: int, last_move_uci: str 
         x1, y1 = center(mv.from_square)
         x2, y2 = center(mv.to_square)
 
-        # Extract piece graphic via SVG single square or simple circle/icon fallback
+        # Extract piece tile from base_after by rendering a mini board? Simpler: highlight + move dot
         frames = []
+        radius = int(size / 16)
+        fill_color = (255, 255, 255, 255) if piece.color else (25, 25, 25, 255)
+        outline_color = (255, 215, 0, 255)
+
         for i in range(1, steps + 1):
             t = i / steps
             cur_x = int(x1 + (x2 - x1) * t)
             cur_y = int(y1 + (y2 - y1) * t)
             frame = base_before.copy()
             d = ImageDraw.Draw(frame)
-            # Highlight movement trail
-            d.line([(x1, y1), (cur_x, cur_y)], fill=(255, 215, 0, 180), width=max(4, size // 60))
-            # Draw temporary piece marker
-            radius = int(size / 16)
-            color = (255, 255, 255, 240) if piece.color else (30, 30, 30, 240)
-            d.ellipse([cur_x - radius, cur_y - radius, cur_x + radius, cur_y + radius], fill=color, outline=(255, 215, 0, 255), width=3)
+            # Golden motion trail
+            d.line([(x1, y1), (cur_x, cur_y)], fill=(255, 215, 0, 180), width=max(4, size // 70))
+            # Moving piece marker (glowing circle)
+            d.ellipse(
+                [cur_x - radius, cur_y - radius, cur_x + radius, cur_y + radius],
+                fill=fill_color,
+                outline=outline_color,
+                width=max(3, size // 120)
+            )
             frames.append(frame)
+
+        # Hold final board with arrow for a moment
+        frames.append(base_after)
         frames.append(base_after)
         return frames
     except Exception:
@@ -288,7 +302,7 @@ def generate_visuals(
         body = slide_content.get("content", "")
         out_path = output_dir / f"slide_{slide_number}.jpg"
 
-    # Text layout (prevent overlap!)
+    # Text layout (no overlap)
     if video_type == "short":
         text_width = width - 120
         y = 60
@@ -331,12 +345,39 @@ def generate_visuals(
         except Exception:
             pass
 
-    # Render crisp SVG board PNG
+    # If this slide has a move highlighted, save both before/after frames for animation
     board_img = _render_board_svg_png(board_fen, board_size, last_move_uci)
     img.paste(board_img, (bx, by), board_img)
 
     draw.text((60, height - 70), "ChessLens.in", fill=(120, 200, 255), font=font_small)
     img.save(out_path)
+
+    # Save animation frames alongside for create_video to pick up
+    if last_move_uci:
+        try:
+            # Get board BEFORE this last move to animate from
+            board_before_move = chess.Board(fen or chess.STARTING_FEN)
+            for uci in solution_moves[:max(0, move_index - 1)]:
+                board_before_move.push(chess.Move.from_uci(uci))
+            frames = _render_board_with_animation_frames(board_before_move.fen(), board_size, last_move_uci)
+            anim_dir = out_path.parent / f"anim_{out_path.stem}"
+            anim_dir.mkdir(exist_ok=True)
+            base_bg = img.copy()
+            # Remove old board area
+            bg_draw = ImageDraw.Draw(base_bg)
+            bg_draw.rectangle([bx, by, bx + board_size, by + board_size], fill=(18, 24, 38))
+            frame_paths = []
+            for idx, fr in enumerate(frames):
+                comp = base_bg.copy()
+                comp.paste(fr, (bx, by), fr)
+                fp = anim_dir / f"f_{idx:02d}.jpg"
+                comp.save(fp)
+                frame_paths.append(fp)
+            with open(anim_dir / "meta.json", "w") as mf:
+                json.dump({"frames": [str(p) for p in frame_paths], "size": board_size, "box": [bx, by]}, mf)
+        except Exception:
+            pass
+
     return out_path
 
 
@@ -344,6 +385,27 @@ def create_video(slide_paths: List[Path], audio_paths: List[Path], output_path: 
     clips = []
     for img_path, wav_path in zip(slide_paths, audio_paths):
         audio_clip = AudioFileClip(str(wav_path))
+        anim_dir = Path(img_path).parent / f"anim_{Path(img_path).stem}"
+        meta_file = anim_dir / "meta.json"
+
+        if meta_file.exists():
+            try:
+                with open(meta_file, "r") as mf:
+                    meta = json.load(mf)
+                frame_paths = meta["frames"]
+                if frame_paths:
+                    # Play slide with animation for ~1.5 seconds, then hold still
+                    anim_duration = min(1.5, audio_clip.duration * 0.35)
+                    hold_duration = max(0.1, audio_clip.duration - anim_duration)
+                    anim_clip = ImageSequenceClip(frame_paths, fps=8).set_duration(anim_duration)
+                    hold_clip = ImageClip(str(img_path)).set_duration(hold_duration)
+                    combined = concatenate_videoclips([anim_clip, hold_clip], method="compose")
+                    combined = combined.set_audio(audio_clip)
+                    clips.append(combined)
+                    continue
+            except Exception:
+                pass
+
         video_clip = ImageClip(str(img_path)).set_duration(audio_clip.duration).set_audio(audio_clip)
         clips.append(video_clip)
 
