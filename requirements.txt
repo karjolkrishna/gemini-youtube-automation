@@ -18,3 +18,8 @@ Pillow==9.5.0
 pydub
 
 python-chess
+cairosvg
+Pillow
+moviepy
+gtts
+google-genai
