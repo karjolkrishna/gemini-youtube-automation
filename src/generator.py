@@ -300,18 +300,33 @@ def generate_visuals(
         body = slide_content.get("content", "")
         out_path = output_dir / f"slide_{slide_number}.jpg"
 
-    # Draw text
-    text_width = int(width * 0.48)
-    y = 80
-    for line in _wrap_text(draw, title, font_big, text_width - 60):
-        draw.text((60, y), line, fill=(255, 220, 100), font=font_big)
-        y += 68
+        # Draw text
+    if video_type == "short":
+        text_width = width - 120
+        y = 60
+        for line in _wrap_text(draw, title, font_big, text_width):
+            draw.text((60, y), line, fill=(255, 220, 100), font=font_big)
+            y += 56
 
-    y += 24
-    for line in _wrap_text(draw, body, font_small, text_width - 60):
-        draw.text((60, y), line, fill=(240, 240, 240), font=font_small)
-        y += 44
+        y += 16
+        # Keep body text compact so it doesn't hit the board at y=520
+        max_body_lines = 6
+        body_lines = _wrap_text(draw, body, font_small, text_width)[:max_body_lines]
+        for line in body_lines:
+            draw.text((60, y), line, fill=(240, 240, 240), font=font_small)
+            y += 36
+    else:
+        text_width = int(width * 0.48)
+        y = 80
+        for line in _wrap_text(draw, title, font_big, text_width - 60):
+            draw.text((60, y), line, fill=(255, 220, 100), font=font_big)
+            y += 68
 
+        y += 24
+        for line in _wrap_text(draw, body, font_small, text_width - 60):
+            draw.text((60, y), line, fill=(240, 240, 240), font=font_small)
+            y += 44
+            
     # Board state up to move_index
     board_fen = fen or chess.STARTING_FEN
     last_move_uci = None
@@ -335,7 +350,7 @@ def generate_visuals(
     else:
         board_size = min(width - 140, 760)
         bx = (width - board_size) // 2
-        by = 520
+        by =  640
 
     _draw_chessboard(draw, bx, by, board_size, board_fen, last_move_uci)
 
