@@ -62,15 +62,20 @@ def produce_lesson_videos(lesson):
 
     lesson_content = generate_lesson_content(lesson['title'])
 
+    puzzle_fen = lesson_content.get("puzzle_fen")
+    solution_moves = lesson_content.get("solution_moves", [])
+
     print("\n--- Producing Long-Form Video ---")
 
     intro_slide = {
         "title": lesson['title'],
-        "content": f"ChessLens Daily Puzzle | Chapter {chapter} | Part {part}"
+        "content": f"ChessLens Daily Puzzle | Chapter {chapter} | Part {part}",
+        "move_index": 0
     }
     outro_slide = {
         "title": "More Puzzles at ChessLens.in",
-        "content": "Like, Share & Subscribe for daily chess puzzles!\n#ChessLens"
+        "content": "Like, Share & Subscribe for daily chess puzzles!\n#ChessLens",
+        "move_index": len(solution_moves)
     }
     all_slides = [intro_slide] + lesson_content['long_form_slides'] + [outro_slide]
 
@@ -90,12 +95,23 @@ def produce_lesson_videos(lesson):
     slide_dir = OUTPUT_DIR / f"slides_long_{unique_id}"
     slide_paths = []
     for i, slide in enumerate(all_slides):
+        move_index = 0
+        if isinstance(slide, dict) and "move_index" in slide:
+            move_index = slide.get("move_index", 0)
+        elif i == len(all_slides) - 1:
+            move_index = len(solution_moves)
+        elif i > 0:
+            move_index = min(i - 1, len(solution_moves))
+
         path = generate_visuals(
             output_dir=slide_dir,
             video_type='long',
             slide_content=slide,
             slide_number=i + 1,
-            total_slides=len(all_slides)
+            total_slides=len(all_slides),
+            fen=puzzle_fen,
+            move_index=move_index,
+            solution_moves=solution_moves
         )
         slide_paths.append(path)
 
@@ -106,7 +122,10 @@ def produce_lesson_videos(lesson):
     long_thumb_path = generate_visuals(
         output_dir=OUTPUT_DIR,
         video_type='long',
-        thumbnail_title=lesson['title']
+        thumbnail_title=lesson['title'],
+        fen=puzzle_fen,
+        move_index=0,
+        solution_moves=solution_moves
     )
 
     print("\n--- Producing Short Video ---")
@@ -124,14 +143,18 @@ def produce_lesson_videos(lesson):
     short_slide_dir = OUTPUT_DIR / f"slides_short_{unique_id}"
     short_slide_content = {
         "title": "ChessLens Puzzle",
-        "content": f"{short_highlight}\n\n#ChessLens #ChessPuzzle"
+        "content": f"{short_highlight}\n\n#ChessLens #ChessPuzzle",
+        "move_index": 0
     }
     short_slide_path = generate_visuals(
         output_dir=short_slide_dir,
         video_type='short',
         slide_content=short_slide_content,
         slide_number=1,
-        total_slides=1
+        total_slides=1,
+        fen=puzzle_fen,
+        move_index=0,
+        solution_moves=solution_moves
     )
 
     short_video_path = OUTPUT_DIR / f"short_video_{unique_id}.mp4"
@@ -141,7 +164,10 @@ def produce_lesson_videos(lesson):
     short_thumb_path = generate_visuals(
         output_dir=OUTPUT_DIR,
         video_type='short',
-        thumbnail_title=f"ChessLens: {lesson['title']}"
+        thumbnail_title=f"ChessLens: {lesson['title']}",
+        fen=puzzle_fen,
+        move_index=0,
+        solution_moves=solution_moves
     )
 
     print("\n📤 Uploading to YouTube...")
